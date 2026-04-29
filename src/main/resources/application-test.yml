@@ -1,0 +1,9 @@
+earsiv:
+  base-url: https://earsivportaltest.efatura.gov.tr
+  login-command: login
+
+logging:
+  level:
+    org.springframework.web.client.RestClient: DEBUG
+    org.apache.http.wire: DEBUG
+    jdk.internal.httpclient: DEBUG

@@ -1,0 +1,3 @@
+earsiv:
+  base-url: https://earsivportal.efatura.gov.tr
+  login-command: anologin

@@ -1,0 +1,441 @@
+{
+  "info": {
+    "name": "eFatura API",
+    "description": "Türkiye eArşiv (GIB) portal entegrasyonu için Java Spring Boot servisinin Postman koleksiyonu.\n\n**Kullanım:**\n1. `eFatura Local` environment'ını seç (postman/efatura-local.postman_environment.json)\n2. `username` ve `password` değişkenlerine VKN/TCKN ve portal şifreni gir\n3. Önce **Login** isteğini çalıştır — test script'i token'ı otomatik `token` değişkenine set eder\n4. Sonra kalan endpoint'leri çalıştır\n\n**Otomatik koruma:** Collection seviyesindeki pre-request script, Login dışındaki isteklerde token yoksa isteği engeller.\n\n**Tarih formatı:** `DD/MM/YYYY` (örn. 01/03/2026)\n\n**ETTN:** Listeleme cevabındaki `ettn` alanını `ettn` environment değişkenine kopyalayarak tek fatura detay/HTML/PDF uçlarını çalıştırabilirsin (listeleme isteği ilk ETTN'yi otomatik set eder).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Login dışındaki her istek için token zorunlu — yoksa erken hata ver",
+          "const url = pm.request.url.toString();",
+          "const authPaths = ['/api/auth/login', '/api/auth/test-credentials'];",
+          "const isAuthRequest = authPaths.some(function (p) { return url.indexOf(p) !== -1; });",
+          "if (!isAuthRequest) {",
+          "    const token = pm.collectionVariables.get('token');",
+          "    if (!token) {",
+          "        throw new Error('Token yok! Önce \"Login (prod)\" veya \"Login (test ortamı)\" isteğini çalıştır.');",
+          "    }",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8099", "type": "string" },
+    { "key": "token", "value": "", "type": "string" },
+    { "key": "ettn", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login (prod)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.token).to.be.a('string').and.not.empty;",
+                  "    pm.collectionVariables.set('token', json.token);",
+                  "    console.log('✓ Token set:', json.token.substring(0, 16) + '...');",
+                  "    console.log('  Username:', json.username || '(yok)');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Gerçek GIB portalına (earsivportal.efatura.gov.tr) login olur. App default profilde çalışıyor olmalı. Cevaptaki token otomatik olarak `token` collection değişkenine yazılır."
+          }
+        },
+        {
+          "name": "Login (test ortamı — otomatik credential)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Test login OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.token).to.be.a('string').and.not.empty;",
+                  "    pm.collectionVariables.set('token', json.token);",
+                  "    console.log('✓ Test user:', json.username, '- token set:', json.token.substring(0, 16) + '...');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/test-credentials",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "test-credentials"]
+            },
+            "description": "Sadece test profilinde çalışır. GIB'in public test ortamından otomatik kullanıcı + token alır."
+          }
+        },
+        {
+          "name": "Logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Logout OK', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "    pm.collectionVariables.set('token', '');",
+                  "    console.log('✓ Token temizlendi');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "logout"]
+            },
+            "description": "GIB tarafında oturumu sonlandırır ve token'ı temizler."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Company",
+      "item": [
+        {
+          "name": "VKN/TCKN ile firma sorgula",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/company/3900383669",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "company", "3900383669"]
+            },
+            "description": "VKN (10 hane) veya TCKN (11 hane) ile firma/birey kaydını sorgular. Yanıt: ünvan, adres, vergi dairesi vs."
+          }
+        }
+      ]
+    },
+    {
+      "name": "User Info",
+      "item": [
+        {
+          "name": "Kullanıcı bilgilerini getir",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/user-info",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "user-info"]
+            },
+            "description": "Giriş yapan kullanıcının GIB tarafındaki profil bilgilerini (ünvan, adres, vergi dairesi vb.) döner."
+          }
+        },
+        {
+          "name": "Kullanıcı bilgilerini güncelle",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"unvan\": \"ÖRNEK FİRMA LTD. ŞTİ.\",\n  \"ad\": \"Ad\",\n  \"soyad\": \"Soyad\",\n  \"sicilNo\": \"\",\n  \"mersisNo\": \"\",\n  \"vergiDairesi\": \"Kadıköy\",\n  \"cadde\": \"Bağdat Cad.\",\n  \"apartmanAdi\": \"\",\n  \"apartmanNo\": \"123\",\n  \"kapiNo\": \"5\",\n  \"kasaba\": \"\",\n  \"ilce\": \"Kadıköy\",\n  \"il\": \"İstanbul\",\n  \"postaKodu\": \"34710\",\n  \"ulke\": \"Türkiye\",\n  \"telNo\": \"02165551234\",\n  \"faksNo\": \"\",\n  \"ePostaAdresi\": \"info@example.com\",\n  \"webSitesiAdresi\": \"www.example.com\",\n  \"isMerkezi\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/user-info",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "user-info"]
+            },
+            "description": "GIB tarafındaki kullanıcı profilini günceller. Alan adları Türkçe'dir — GIB API key'leriyle birebir eşleşir."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invoices",
+      "item": [
+        {
+          "name": "Taslak fatura oluştur",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Taslak olusturuldu', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    if (json.uuid) {",
+                  "        pm.collectionVariables.set('ettn', json.uuid);",
+                  "        console.log('✓ Yeni ETTN set:', json.uuid);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date\": \"{{startDate}}\",\n  \"time\": \"12:00:00\",\n  \"currency\": \"TRY\",\n  \"currencyRate\": \"0\",\n  \"invoiceType\": \"SATIS\",\n  \"whichType\": \"5000/30000\",\n  \"taxOrIdentityNumber\": \"11111111111\",\n  \"invoiceAcceptorTitle\": \"\",\n  \"invoiceAcceptorName\": \"Ahmet\",\n  \"invoiceAcceptorLastName\": \"Yılmaz\",\n  \"buildingName\": \"\",\n  \"buildingNumber\": \"10\",\n  \"doorNumber\": \"3\",\n  \"town\": \"\",\n  \"taxAdministration\": \"\",\n  \"country\": \"Türkiye\",\n  \"avenueStreet\": \"Örnek Cd.\",\n  \"district\": \"Merkez\",\n  \"city\": \"İstanbul\",\n  \"postNumber\": \"34000\",\n  \"telephoneNumber\": \"\",\n  \"faxNumber\": \"\",\n  \"email\": \"\",\n  \"website\": \"\",\n  \"specialBaseAmount\": \"0\",\n  \"specialBasePercent\": \"0\",\n  \"specialBaseTaxAmount\": \"0\",\n  \"taxType\": \"KDV\",\n  \"itemOrServiceList\": [\n    {\n      \"productName\": \"Test Ürün\",\n      \"quantity\": 1,\n      \"unit\": \"C62\",\n      \"unitPrice\": \"100,00\",\n      \"price\": \"100,00\",\n      \"discountIncrease\": \"0\",\n      \"discountRate\": 0,\n      \"discountAmount\": \"0\",\n      \"discountReason\": \"\",\n      \"totalAmount\": \"100,00\",\n      \"vatRate\": 20,\n      \"vatAmount\": \"20,00\",\n      \"taxVatAmount\": \"0\"\n    }\n  ],\n  \"type\": \"İskonto\",\n  \"base\": \"100,00\",\n  \"itemOrServiceTotalPrice\": \"100,00\",\n  \"totalDiscount\": \"0\",\n  \"calculatedVAT\": \"20,00\",\n  \"taxTotalPrice\": \"20,00\",\n  \"includedTaxesTotalPrice\": \"120,00\",\n  \"paymentPrice\": \"120,00\",\n  \"note\": \"Postman test faturası\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices"]
+            },
+            "description": "Taslak fatura oluşturur. Test ortamında alıcı TCKN için `11111111111` kullanılabilir.\n\n**İpucu:** `unit=\"C62\"` adet (piece), birim tipleri için `UnitType` enum'una bakınız. Cevaptaki `uuid` otomatik `ettn` değişkenine yazılır."
+          }
+        },
+        {
+          "name": "Kestiği faturaları listele",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('List OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    console.log('Toplam:', json.count);",
+                  "    if (json.invoices && json.invoices.length > 0) {",
+                  "        pm.collectionVariables.set('ettn', json.invoices[0].ettn);",
+                  "        console.log('İlk ETTN auto-set:', json.invoices[0].ettn);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices?startDate={{startDate}}&endDate={{endDate}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices"],
+              "query": [
+                { "key": "startDate", "value": "{{startDate}}" },
+                { "key": "endDate", "value": "{{endDate}}" }
+              ]
+            },
+            "description": "Tarih aralığındaki **senin kestiğin** faturaları listeler. Dönen ilk ETTN otomatik olarak `ettn` değişkenine yazılır."
+          }
+        },
+        {
+          "name": "Kesilen faturaları listele",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices/issued-to-me?startDate={{startDate}}&endDate={{endDate}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices", "issued-to-me"],
+              "query": [
+                { "key": "startDate", "value": "{{startDate}}" },
+                { "key": "endDate", "value": "{{endDate}}" }
+              ]
+            },
+            "description": "Tarih aralığında **sana kesilen** faturalar. GIB test ortamında bu endpoint NPE dönebilir; prod'da çalışmalı."
+          }
+        },
+        {
+          "name": "Tek fatura detayı (ETTN)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices/{{ettn}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices", "{{ettn}}"]
+            }
+          }
+        },
+        {
+          "name": "Fatura HTML",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices/{{ettn}}/html?signed=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices", "{{ettn}}", "html"],
+              "query": [
+                { "key": "signed", "value": "true" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Fatura PDF",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices/{{ettn}}/pdf?signed=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices", "{{ettn}}", "pdf"],
+              "query": [
+                { "key": "signed", "value": "true" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Fatura download URL",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices/{{ettn}}/download-url?signed=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices", "{{ettn}}", "download-url"],
+              "query": [
+                { "key": "signed", "value": "true" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Fatura iptal",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Yanlış İşlem\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/invoices/{{ettn}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "invoices", "{{ettn}}"]
+            },
+            "description": "Fatura iptal işlemi. Body'de `reason` gönderilmezse varsayılan 'Yanlış İşlem' kullanılır."
+          }
+        }
+      ]
+    },
+    {
+      "name": "SMS",
+      "item": [
+        {
+          "name": "SMS doğrulama başlat",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SMS gonderildi', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    var json = pm.response.json();",
+                  "    if (json.operationId) {",
+                  "        pm.collectionVariables.set('smsOperationId', json.operationId);",
+                  "        console.log('✓ SMS operationId:', json.operationId);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/sms/send",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sms", "send"]
+            },
+            "description": "Kullanıcının GIB'e kayıtlı telefonuna SMS doğrulama kodu gönderir. Dönen `operationId` sonraki doğrulama adımında kullanılır (otomatik olarak `smsOperationId` değişkenine yazılır).\n\n**İsteğe bağlı:** `?phone=5XXXXXXXXX` query parametresi ile farklı bir numara belirtilebilir."
+          }
+        },
+        {
+          "name": "SMS kodu doğrula",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-Earsiv-Token", "value": "{{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"123456\",\n  \"operationId\": \"{{smsOperationId}}\",\n  \"invoices\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/sms/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "sms", "verify"]
+            },
+            "description": "Kullanıcıya gelen SMS kodunu ve doğrulanacak fatura özetlerini (ETTN listesi) gönderir. `code` alanına SMS'ten gelen 6 haneli kodu gir."
+          }
+        }
+      ]
+    }
+  ]
+}

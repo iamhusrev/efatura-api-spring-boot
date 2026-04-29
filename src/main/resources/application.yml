@@ -1,0 +1,31 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: efatura-api
+
+earsiv:
+  base-url: https://earsivportal.efatura.gov.tr
+  dispatch-path: /earsiv-services/dispatch
+  token-path: /earsiv-services/assos-login
+  esign-path: /earsiv-services/esign
+  download-path: /earsiv-services/download
+  referrer-path: /intragiris.html
+  login-command: anologin
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+# GIB'in döndürdüğü HTML'de kirli/non-standard CSS çok fazla; openhtmltopdf
+# her bozuk declaration için WARNING atıyor ama render normal devam ediyor.
+# Gürültüyü azalt.
+logging:
+  level:
+    com.openhtmltopdf.css-parse: ERROR
+    com.openhtmltopdf.load: WARN
+    com.openhtmltopdf.match: WARN
+    com.openhtmltopdf.general: WARN
